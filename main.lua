@@ -12,6 +12,8 @@ local dialogue = {
     rawStory = nil,
     currentKnot = nil
 }
+local isOpeningChoice = false
+local waitingForNpc = false
 
 function love.load()
     dialogueFont = love.graphics.newFont(16)
@@ -53,6 +55,28 @@ function love.load()
     local storyDefinition = import("dialogue/suspect")
     story = Story(storyDefinition)
 
+    -- Night lighting shader
+lightShader = love.graphics.newShader([[
+    extern vec2 lightPos;
+    extern number lightRadius;
+    extern number darkness;
+    extern number softness;
+
+    vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
+    {
+        number dist = distance(screen_coords, lightPos);
+
+        number shadow = smoothstep(
+            lightRadius - softness,
+            lightRadius,
+            dist
+        );
+
+        number alpha = darkness * shadow;
+
+        return vec4(0.0, 0.0, 0.0, alpha);
+    }
+]])
     resetGame()
 end
 
@@ -61,11 +85,11 @@ end
 
 function resetGame()
     -- Reset player position
-    player.x = 400
-    player.y = 200
+    player.x = 64
+    player.y = 72
 
     -- Reset NPC position
-    npc.x = 480
+    npc.x = 78
     npc.y = 200
 
     -- Reset dialogue state
@@ -76,12 +100,24 @@ function resetGame()
     -- Reset game state to main menu
     gameState = "mainMenu"
 end
+function startNewGame()
+    local storyDefinition = import("dialogue/suspect")
+    story = Story(storyDefinition)
 
+    gameState = "play"
+isOpeningChoice = true
+waitingForNpc = false
+
+
+cam:lookAt(player.x, player.y)
+
+startDialogue()
+end
 
 function love.update(dt)
-    if gameState ~= "play" or dialogue.active then
-        return
-    end
+    if gameState ~= "play" then
+    return
+end
 
     local isMoving = false
 
@@ -157,9 +193,6 @@ end
 
 ------Dialogue
 function startDialogue()
-    local storyDefinition = import("dialogue/suspect")
-    story = Story(storyDefinition)
-
     dialogue.active = true
     dialogue.text = ""
     dialogue.choices = {}
@@ -195,11 +228,23 @@ function advanceDialogue()
 end
     
 function chooseOption(index)
-    print("Selected choice:", index)
-    print("Available choices:", #dialogue.choices)
-
     if dialogue.choices[index] then
+
         story:ChooseChoiceIndex(index)
+
+        -- Player chose to go outside
+        if isOpeningChoice and index == 1 then
+            isOpeningChoice = false
+            waitingForNpc = true
+
+            dialogue.active = false
+            dialogue.text = ""
+            dialogue.choices = {}
+
+            return
+        end
+
+        isOpeningChoice = false
 
         dialogue.text = ""
         dialogue.choices = {}
@@ -209,26 +254,35 @@ function chooseOption(index)
 end
 
 function love.keypressed(key)
-    -- Start game from Main Menu
-    if key == "return" and gameState == "mainMenu" then
-        gameState = "play"
-        return
-    end
+    print("KEY PRESSED:", key)
 
-    -- Restart game from Game Over
-    if key == "return" and gameState == "gameOver" then
-        resetGame()
-        return
+    if key == "e" then
+        print("E WAS DETECTED!")
+
+        if waitingForNpc then
+            print("NPC interaction enabled!")
+
+            local dist = math.sqrt(
+                (player.x - npc.x)^2 +
+                (player.y - npc.y)^2
+            )
+
+            print("Distance:", dist)
+
+            if dist < 150 then
+                waitingForNpc = false
+                startDialogue()
+            end
+        else
+            print("WaitingForNpc is FALSE!")
+        end
     end
 
     if dialogue.active then
         local numkey = tonumber(key)
 
-        -- Select a dialogue option
         if numkey and dialogue.choices[numkey] then
             chooseOption(numkey)
-
-        -- Close final dialogue box and go to Game Over
         elseif key == "space" or key == "return" then
             if #dialogue.choices == 0 then
                 dialogue.active = false
@@ -239,19 +293,16 @@ function love.keypressed(key)
         return
     end
 
-    -- Start conversation with E
-    if key == "e" then
-        local dist = math.sqrt(
-            (player.x - npc.x)^2 +
-            (player.y - npc.y)^2
-        )
+    if key == "return" and gameState == "mainMenu" then
+        startNewGame()
+        return
+    end
 
-        if dist < 150 then
-            startDialogue()
-        end
+    if key == "return" and gameState == "gameOver" then
+        resetGame()
+        return
     end
 end
-
 function love.mousepressed(x, y, button)
 
     if button ~= 1 then
@@ -274,7 +325,7 @@ function love.mousepressed(x, y, button)
         if x >= buttonX and x <= buttonX + buttonW and
            y >= startY and y <= startY + buttonH then
 
-            gameState = "play"
+            startNewGame()
 
         -- Exit
         elseif x >= buttonX and x <= buttonX + buttonW and
@@ -332,7 +383,7 @@ function love.draw()
 
         love.graphics.setColor(1, 1, 1)
 
-    elseif gameState == "play" then
+    elseif gameState == "play" or gameState == "dialogue" then
     cam:attach()
 
         gameMap:drawLayer(gameMap.layers["Floor"])
@@ -343,10 +394,33 @@ function love.draw()
       player.anim:draw(player.spriteSheet, player.x, player.y, nil, 1.5, nil, 6, 9)
 
     cam:detach()
+        -- Night lighting
+-- Night lighting
+local lightX, lightY = cam:cameraCoords(player.x, player.y)
+
+lightShader:send("lightPos", {lightX, lightY})
+lightShader:send("lightRadius", 140)
+lightShader:send("darkness", 0.85)
+lightShader:send("softness", 60)
+
+love.graphics.setShader(lightShader)
+love.graphics.setColor(1, 1, 1, 1)
+
+love.graphics.rectangle(
+    "fill",
+    0,
+    0,
+    love.graphics.getWidth(),
+    love.graphics.getHeight()
+)
+
+love.graphics.setShader()
+
+love.graphics.setShader()
 
         local dist = math.sqrt((player.x - npc.x)^2 + (player.y - npc.y)^2)
 
-        if dist < 150 and not dialogue.active then
+        if dist < 150 and not dialogue.active and waitingForNpc then
             love.graphics.setColor(1, 1, 1, 1)
             love.graphics.print("Press [E] to Interrogate", 10, 10)
         end
@@ -356,7 +430,7 @@ function love.draw()
             local screenH = love.graphics.getHeight()
 
             local boxW = screenW - 40
-            local boxH = 220
+            local boxH = 260
             local boxX = 20
             local boxY = screenH - boxH - 20
 
@@ -368,32 +442,45 @@ function love.draw()
             love.graphics.rectangle("line", boxX, boxY, boxW, boxH, 8, 8)
 
             -- Story text
-            love.graphics.setColor(1, 1, 1)
-            love.graphics.setFont(dialogueFont)
-            love.graphics.printf(
-                dialogue.text,
-                boxX + 20,
-                boxY + 15,
-                boxW - 40,
-                "left"
-            )
+            -- Story text
+love.graphics.setColor(1, 1, 1)
+love.graphics.setFont(dialogueFont)
 
-            -- Choices
-            love.graphics.setFont(choiceFont)
+love.graphics.printf(
+    dialogue.text,
+    boxX + 20,
+    boxY + 20,
+    boxW - 40,
+    "left"
+)
 
-            local choiceY = boxY + 120
+-- Calculate how much space the story text uses
+local _, textLines = dialogueFont:getWrap(dialogue.text, boxW - 40)
 
-            for i, choice in ipairs(dialogue.choices) do
-                love.graphics.printf(
-                    i .. ". " .. choice.text,
-                    boxX + 20,
-                    choiceY,
-                    boxW - 40,
-                    "left"
-                )
+local textHeight =
+    #textLines * dialogueFont:getHeight() * dialogueFont:getLineHeight()
 
-                choiceY = choiceY + 25
-            end
+-- Choices start underneath the story text
+love.graphics.setFont(choiceFont)
+
+local choiceY = boxY + 20 + textHeight + 25
+
+for i, choice in ipairs(dialogue.choices) do
+    local choiceText = i .. ". " .. choice.text
+
+    love.graphics.printf(
+        choiceText,
+        boxX + 20,
+        choiceY,
+        boxW - 40,
+        "left"
+    )
+
+    local _, choiceLines = choiceFont:getWrap(choiceText, boxW - 40)
+
+    choiceY = choiceY +
+        (#choiceLines * choiceFont:getHeight() * choiceFont:getLineHeight()) + 10
+end
 
             love.graphics.setColor(1, 1, 1)
         end
