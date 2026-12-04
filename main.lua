@@ -14,17 +14,25 @@ local dialogue = {
 }
 
 function love.load()
+    dialogueFont = love.graphics.newFont(16)
+    choiceFont = love.graphics.newFont(14)
+
     camera = require 'libraries/camera'
     cam = camera()
+    cam.scale = 2.8
 
     anim8 = require 'libraries/anim8'
     love.graphics.setDefaultFilter("nearest", "nearest")
 
     sti = require 'libraries/sti'
-    gameMap = sti('maps/testmap.lua')
+    gameMap = sti('maps/train.lua')
+
+    menuTitleFont = love.graphics.newFont(48)
+    menuButtonFont = love.graphics.newFont(24)
+
 
     player = {} ---player----
-    player.speed = 3
+    player.speed = 1
     player.spriteSheet = love.graphics.newImage('sprites/player-sheet.png')
     player.grid = anim8.newGrid(12, 18, player.spriteSheet:getWidth(), player.spriteSheet:getHeight() )
 
@@ -48,6 +56,9 @@ function love.load()
     resetGame()
 end
 
+            love.graphics.setColor(1, 1, 1, 1)
+
+
 function resetGame()
     -- Reset player position
     player.x = 400
@@ -66,55 +77,82 @@ function resetGame()
     gameState = "mainMenu"
 end
 
+
 function love.update(dt)
-    if gameState ~= "play" or dialogue.active then 
+    if gameState ~= "play" or dialogue.active then
         return
     end
 
     local isMoving = false
 
-    if love.keyboard.isDown("right") then 
+    if love.keyboard.isDown("right") then
         player.x = player.x + player.speed
         player.anim = player.animations.right
         isMoving = true
     end
-    if love.keyboard.isDown("left") then 
+
+    if love.keyboard.isDown("left") then
         player.x = player.x - player.speed
         player.anim = player.animations.left
         isMoving = true
     end
-    if love.keyboard.isDown("down") then 
+
+    if love.keyboard.isDown("down") then
         player.y = player.y + player.speed
         player.anim = player.animations.down
         isMoving = true
-    end 
-    if love.keyboard.isDown("up") then 
+    end
+
+    if love.keyboard.isDown("up") then
         player.y = player.y - player.speed
         player.anim = player.animations.up
         isMoving = true
-    end 
+    end
 
-    if isMoving == false then 
+    if isMoving == false then
         player.anim:gotoFrame(2)
     end
 
     player.anim:update(dt)
 
-    cam:lookAt(player.x, player.y)
-
-    local w = love.graphics.getWidth()
-    local h = love.graphics.getHeight()
-
-    if cam.x < w/2 then 
-        cam.x = w/2
-    end
-
-    if cam.y < h/2 then 
-        cam.y = h/2
-    end
-
+    -- Map dimensions
     local mapW = gameMap.width * gameMap.tilewidth
     local mapH = gameMap.height * gameMap.tileheight
+
+    -- Keep player inside the map
+    local playerHalfW = 36
+    local playerHalfH = 54
+
+    player.x = math.max(playerHalfW, math.min(player.x, mapW - playerHalfW))
+    player.y = math.max(playerHalfH, math.min(player.y, mapH - playerHalfH))
+
+    -- Camera dimensions
+    -- Camera dimensions
+local zoom = cam.scale
+local w = love.graphics.getWidth() / zoom
+local h = love.graphics.getHeight() / zoom
+
+local halfW = w / 2
+local halfH = h / 2
+
+local cameraX = player.x
+local cameraY = player.y
+
+-- Horizontal camera boundaries
+if mapW > w then
+    cameraX = math.max(halfW, math.min(cameraX, mapW - halfW))
+else
+    cameraX = mapW / 2
+end
+
+-- Vertical camera boundaries
+if mapH > h then
+    cameraY = math.max(halfH, math.min(cameraY, mapH - halfH))
+else
+    cameraY = mapH / 2
+end
+
+cam:lookAt(cameraX, cameraY)
 end
 
 ------Dialogue
@@ -214,23 +252,101 @@ function love.keypressed(key)
     end
 end
 
+function love.mousepressed(x, y, button)
+
+    if button ~= 1 then
+        return
+    end
+
+    if gameState == "mainMenu" then
+
+        local w = love.graphics.getWidth()
+        local h = love.graphics.getHeight()
+
+        local buttonW = 250
+        local buttonH = 55
+        local buttonX = w / 2 - buttonW / 2
+
+        local startY = h * 0.50
+        local exitY = h * 0.65
+
+        -- Start Game
+        if x >= buttonX and x <= buttonX + buttonW and
+           y >= startY and y <= startY + buttonH then
+
+            gameState = "play"
+
+        -- Exit
+        elseif x >= buttonX and x <= buttonX + buttonW and
+               y >= exitY and y <= exitY + buttonH then
+
+            love.event.quit()
+        end
+    end
+end
+    function drawMenuButton(text, y)
+    local w = love.graphics.getWidth()
+    local buttonW = 250
+    local buttonH = 55
+    local x = w / 2 - buttonW / 2
+
+    local mouseX, mouseY = love.mouse.getPosition()
+
+    local hovering =
+        mouseX >= x and mouseX <= x + buttonW and
+        mouseY >= y and mouseY <= y + buttonH
+
+    if hovering then
+        love.graphics.setColor(0.6, 0.4, 0.2)
+    else
+        love.graphics.setColor(0.2, 0.2, 0.2)
+    end
+
+    love.graphics.rectangle("fill", x, y, buttonW, buttonH, 8, 8)
+
+    love.graphics.setColor(0.8, 0.7, 0.5)
+    love.graphics.rectangle("line", x, y, buttonW, buttonH, 8, 8)
+
+    love.graphics.setFont(menuButtonFont)
+    love.graphics.setColor(1, 1, 1)
+
+    love.graphics.printf(text, x, y + 12, buttonW, "center")
+
+    return hovering
+end  
+
 function love.draw()
-    --------State 1: Main Menu--------
     if gameState == "mainMenu" then
         local w = love.graphics.getWidth()
         local h = love.graphics.getHeight()
-        love.graphics.print("Press Enter to Start", w/2, h/2)
 
-    --------State 2: Gameplay--------
+        love.graphics.setColor(0.05, 0.05, 0.08)
+        love.graphics.rectangle("fill", 0, 0, w, h)
+
+        love.graphics.setFont(menuTitleFont)
+        love.graphics.setColor(0.9, 0.8, 0.6)
+        love.graphics.printf("THE MYSTERY TRAIN", 0, h * 0.25, w, "center")
+
+        drawMenuButton("START GAME", h * 0.50)
+        drawMenuButton("EXIT", h * 0.65)
+
+        love.graphics.setColor(1, 1, 1)
+
     elseif gameState == "play" then
-        cam:attach()
-            gameMap:drawLayer(gameMap.layers["Tile Layer 1"])
-            npc.anim:draw(npc.spriteSheet, npc.x, npc.y, 0, 6, 6, 6, 9)
-            player.anim:draw(player.spriteSheet, player.x, player.y, nil, 6, nil, 6, 9)
-        cam:detach()
+    cam:attach()
+
+        gameMap:drawLayer(gameMap.layers["Floor"])
+        gameMap:drawLayer(gameMap.layers["walls"])
+        gameMap:drawLayer(gameMap.layers["objects"])
+
+      npc.anim:draw(npc.spriteSheet, npc.x, npc.y, 0, 1.5, 1.5, 6, 9)
+      player.anim:draw(player.spriteSheet, player.x, player.y, nil, 1.5, nil, 6, 9)
+
+    cam:detach()
 
         local dist = math.sqrt((player.x - npc.x)^2 + (player.y - npc.y)^2)
-        if dist < 150 and not dialogue.active then 
+
+        if dist < 150 and not dialogue.active then
             love.graphics.setColor(1, 1, 1, 1)
             love.graphics.print("Press [E] to Interrogate", 10, 10)
         end
@@ -240,37 +356,55 @@ function love.draw()
             local screenH = love.graphics.getHeight()
 
             local boxW = screenW - 40
-            local boxH = math.min(260, screenH - 40)
-
+            local boxH = 220
             local boxX = 20
             local boxY = screenH - boxH - 20
 
-            -- Background
-            love.graphics.setColor(0.1, 0.1, 0.1, 0.95)
+            -- Dialogue background
+            love.graphics.setColor(0.05, 0.05, 0.08, 0.95)
             love.graphics.rectangle("fill", boxX, boxY, boxW, boxH, 8, 8)
 
-            -- Border
-            love.graphics.setColor(0.8, 0.7, 0.5, 1)
+            love.graphics.setColor(0.8, 0.7, 0.5)
             love.graphics.rectangle("line", boxX, boxY, boxW, boxH, 8, 8)
 
-            -- Dialogue text
-            love.graphics.setColor(1, 1, 1, 1)
-            love.graphics.printf(dialogue.text, boxX + 20, boxY + 20, boxW - 40, "left")
+            -- Story text
+            love.graphics.setColor(1, 1, 1)
+            love.graphics.setFont(dialogueFont)
+            love.graphics.printf(
+                dialogue.text,
+                boxX + 20,
+                boxY + 15,
+                boxW - 40,
+                "left"
+            )
 
             -- Choices
-            love.graphics.setColor(0.9, 0.8, 0.3, 1)
+            love.graphics.setFont(choiceFont)
+
+            local choiceY = boxY + 120
+
             for i, choice in ipairs(dialogue.choices) do
-                local choiceY = boxY + 120 + (i - 1) * 30
-                love.graphics.printf("[" .. i .. "] " .. choice.text, boxX + 20, choiceY, boxW - 40, "left")
+                love.graphics.printf(
+                    i .. ". " .. choice.text,
+                    boxX + 20,
+                    choiceY,
+                    boxW - 40,
+                    "left"
+                )
+
+                choiceY = choiceY + 25
             end
 
-            love.graphics.setColor(1, 1, 1, 1)
+            love.graphics.setColor(1, 1, 1)
         end
 
-    --------State 3: Game Over--------
     elseif gameState == "gameOver" then
         local w = love.graphics.getWidth()
         local h = love.graphics.getHeight()
-        love.graphics.print("Game Over! Press Enter to Restart", w/2, h/2)
+
+        love.graphics.setColor(1, 1, 1)
+        love.graphics.print("Game Over! Press Enter to Restart", w / 2, h / 2)
     end
 end
+
+
