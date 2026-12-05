@@ -21,7 +21,7 @@ function love.load()
     love.graphics.setDefaultFilter("nearest", "nearest")
 
     sti = require 'libraries/sti'
-    gameMap = sti('maps/testmap.lua')
+    gameMap = sti('maps/trainmap.lua')
 
     player = {} ---player----
     player.speed = 3
